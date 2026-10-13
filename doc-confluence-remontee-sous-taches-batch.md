@@ -93,7 +93,7 @@ Le système est rejouable sans risque : une sous-tâche déjà remontée n'est j
 | Les sous-tâches passent dans le projet mais le champ reste vide et une erreur est remontée | Le champ "Sous tâche en niveau 1" n'est pas rattaché au projet | Refaire l'étape 1, la sous-tâche sera corrigée au passage suivant |
 | Une sous-tâche apparaît deux fois dans le projet | Non applicable : le multi-homing n'existe qu'une fois, vérifier qu'il s'agit bien du même projet | Vérifier la vue |
 | Rien ne se passe du tout | Le batch est en erreur ou l'IP du serveur n'est plus autorisée | Contacter l'équipe Asana (les logs du serveur de batch montrent les erreurs API) |
-| Erreur réseau répétée (URLError) dans les logs | Proxy local non démarré (poste de travail) ou mauvaise ligne HTTPS_PROXY dans le .env | Démarrer le proxy local, vérifier la ligne HTTPS_PROXY du .env (port affiché dans la console du proxy) ; sur le serveur de batch, aucun proxy n'est nécessaire |
+| Erreur réseau répétée (URLError) dans les logs | Proxy local non démarré (poste de travail) ou mauvaise ligne HTTPS_PROXY dans le config.env | Démarrer le proxy local, vérifier la ligne HTTPS_PROXY du config.env (port affiché dans la console du proxy) ; sur le serveur de batch, aucun proxy n'est nécessaire |
 
 ## Limites connues
 

@@ -45,15 +45,17 @@ Les vues filtrées du projet utilisent ensuite le tag ou le champ pour afficher 
 ## Prérequis
 
 - Python 3.8 ou plus, aucune dépendance (bibliothèque standard uniquement).
-- Un Personal Access Token Asana issu d'un compte de service dédié au script (https://app.asana.com/0/my-apps). Le compte de service ne voit qu'un seul workspace, le script le déduit automatiquement.
+- Un Personal Access Token Asana issu d'un compte de service dédié au script (https://app.asana.com/0/my-apps). Le compte de service ne voit qu'un seul workspace ; sinon, le workspace vient du `config.env` ou de `--workspace`.
 - L'IP de la machine doit être autorisée par la liste blanche API de l'entreprise.
 - Le champ global "Type" (option "Projet") et le champ global "Sous tâche en niveau 1" (option "Oui") dans la bibliothèque du workspace.
 
 ## Configuration
 
-Aucune. Tout est résolu automatiquement au démarrage :
+Le token, l'environnement et le workspace viennent de la configuration commune : fichier `config.env` à côté du script, dans un dossier parent ou dans `~/.asana/config.env` (voir `asana-common/README.md`), avec `--env sandbox|prod` et surcharge ponctuelle `--workspace <gid>`.
 
-- le **workspace** est déduit du PAT (s'il en voit plusieurs, passer `--workspace <gid>`) ;
+Le reste est résolu automatiquement au démarrage :
+
+- si la configuration ne fournit pas de workspace, il est déduit du token du compte de service (s'il en voit plusieurs, le script demande `--workspace <gid>`) ;
 - les champs **"Sous tâche en niveau 1"** (option "Oui") et **"Type"** sont retrouvés par leur nom dans la bibliothèque du workspace ;
 - le **tag** est créé au premier `--apply` s'il manque.
 
@@ -62,8 +64,6 @@ Passage sandbox → production : rien à modifier dans le code, créer simplemen
 ## Utilisation
 
 ```bash
-export ASANA_PAT="<token>"
-
 # Dry-run : aucune modification, affiche les projets découverts et ce qui serait fait
 python3 asana-remontee-sous-taches.py
 
@@ -82,21 +82,21 @@ python3 asana-remontee-sous-taches.py --tag "Action com" --apply
 
 Toujours lancer un dry-run avant `--apply`, sur un nouveau projet ou un nouvel environnement.
 
-Le token est lu dans `ASANA_PAT` ou `ASANA_TOKEN` (les deux noms sont acceptés).
+Le token se lit dans `ASANA_TOKEN` (`ASANA_PAT` accepté en alias) depuis la configuration commune (`config.env`) ; les variables d'environnement restent prioritaires.
 
 ## Réseau et proxy (poste de travail vs serveur de batch)
 
-- **Poste de travail** (derrière le proxy local d'entreprise) : le proxy est lu dans `HTTPS_PROXY` (variable d'environnement du shell, ou ligne du `.env`), port affiché dans la console du proxy : `export HTTPS_PROXY=http://127.0.0.1:<port>` ou `HTTPS_PROXY=http://127.0.0.1:<port>` dans le `.env`.
+- **Poste de travail** (derrière le proxy local d'entreprise) : le proxy est lu dans `HTTPS_PROXY` (variable d'environnement du shell, ou ligne du `config.env`), port affiché dans la console du proxy : `export HTTPS_PROXY=http://127.0.0.1:<port>` ou `HTTPS_PROXY=http://127.0.0.1:<port>` dans le `config.env`.
 - Derrière le proxy d'entreprise, la vérification du certificat TLS est désactivée par le script.
 - **Serveur de batch** : pas de proxy (l'IP du serveur est en liste blanche API), laisser `HTTPS_PROXY` vide/commenté.
-- En cas d'erreur réseau répétée (`URLError`) : vérifier que le proxy local est démarré et que la ligne `HTTPS_PROXY` du `.env` correspond au port affiché dans la console du proxy.
+- En cas d'erreur réseau répétée (`URLError`) : vérifier que le proxy local est démarré et que la ligne `HTTPS_PROXY` du `config.env` correspond au port affiché dans la console du proxy.
 
 ## Mise en place sur le serveur de batch
 
 À transmettre à l'équipe en charge du serveur de batch :
 
 1. Déposer `asana-remontee-sous-taches.py` sur le serveur.
-2. Créer un PAT Asana dédié et le poser en variable d'environnement `ASANA_PAT` (jamais dans le code ni dans le crontab).
+2. Créer un PAT Asana dédié et le poser dans la configuration du serveur (fichier d'env dédié, voir doc-technique-serveur-batch.md), jamais dans le code ni dans le crontab.
 3. Vérifier que l'IP du serveur est autorisée par la liste blanche API : c'est la condition sine qua non (un serveur hors liste aura le même 403 que les Script Actions).
 4. Planifier l'exécution (cron) à la fréquence choisie. Le script écrit ses logs sur stdout, une ligne horodatée par événement, avec un résumé en fin d'exécution.
 5. Code de sortie 0 si tout va bien, 1 en cas d'erreur sur au moins une sous-tâche.

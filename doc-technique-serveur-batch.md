@@ -18,7 +18,7 @@ Faire déclarer l'IP de sortie du serveur de batch par l'équipe gérant le filt
 Vérification une fois l'IP autorisée (le script fait ce test au démarrage, mais on peut le faire à la main) :
 
 ```bash
-curl -s -H "Authorization: Bearer $ASANA_PAT" https://app.asana.com/api/1.0/users/me
+curl -s -H "Authorization: Bearer $ASANA_TOKEN" https://app.asana.com/api/1.0/users/me
 ```
 
 - Réponse JSON avec le nom du compte : accès OK
@@ -58,14 +58,16 @@ Emplacement conseillé, à adapter aux conventions du serveur :
 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py
 ```
 
-### 2. Poser le token en variable d'environnement
+### 2. Poser la configuration dans un fichier d'env
 
-Le token se lit dans `ASANA_PAT` (ou `ASANA_TOKEN`). Jamais dans le code, jamais dans la crontab.
+Le token se lit dans `ASANA_TOKEN` (`ASANA_PAT` accepté en alias), avec le workspace et l'environnement (`ASANA_WORKSPACE_PROD`, `ASANA_ENV=prod`). Jamais dans le code, jamais dans la crontab.
 
-Fichier d'environnement dédié, ex. `/etc/asana/remontee.env` :
+Fichier d'environnement dédié, ex. `/etc/asana/config.env` (variante : un `config.env` à côté du script ou dans `~/.asana/config.env`, le module `asana_config.py` lit aussi ces emplacements) :
 
 ```
-ASANA_PAT=2/xxxxxxxxxxxxxxxxxxxxxxxx
+ASANA_TOKEN=2/xxxxxxxxxxxxxxxxxxxxxxxx
+ASANA_WORKSPACE_PROD=<gid_workspace_prod>
+ASANA_ENV=prod
 ```
 
 Permissions : propriétaire dédié (ex. l'utilisateur du cron), `chmod 600`.
@@ -76,16 +78,16 @@ Toujours dans cet ordre :
 
 ```bash
 # 1. Dry-run : aucune modification, liste les projets découverts et les actions prévues
-. /etc/asana/remontee.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py
+. /etc/asana/config.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py
 
 # 2. Cibler un projet pilote, toujours en dry-run
-. /etc/asana/remontee.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py --project <gid_projet>
+. /etc/asana/config.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py --project <gid_projet>
 
 # 3. Application réelle sur le projet pilote
-. /etc/asana/remontee.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py --project <gid_projet> --apply
+. /etc/asana/config.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py --project <gid_projet> --apply
 
 # 4. Application réelle générale (tous les projets adhérant)
-. /etc/asana/remontee.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py --apply
+. /etc/asana/config.env && python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py --apply
 ```
 
 ### 4. Planifier (cron)
@@ -93,7 +95,7 @@ Toujours dans cet ordre :
 Exemple : toutes les heures, logs dans `/var/log/asana/remontee-sous-taches.log`.
 
 ```
-0 * * * * . /etc/asana/remontee.env && /usr/bin/python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py >> /var/log/asana/remontee-sous-taches.log 2>&1
+0 * * * * . /etc/asana/config.env && /usr/bin/python3 /opt/asana/remontee-sous-taches/asana-remontee-sous-taches.py >> /var/log/asana/remontee-sous-taches.log 2>&1
 ```
 
 - Prévoir la rotation du log (logrotate) : le script écrit une ligne horodatée par événement.
@@ -133,7 +135,7 @@ Les erreurs individuelles sont loguées (`ERREUR ...`), le script continue sur l
 | Symptôme (log) | Cause | Action |
 |---|---|---|
 | 403 avec "allowed list" | IP du serveur non autorisée ou changée | Refaire valider l'IP auprès de l'équipe filtrage |
-| 401 sur `/users/me` | Token invalide, expiré ou révoqué | Recréer le PAT sur le compte de service, mettre à jour `/etc/asana/remontee.env` |
+| 401 sur `/users/me` | Token invalide, expiré ou révoqué | Recréer le PAT sur le compte de service, mettre à jour `/etc/asana/config.env` |
 | `Champ "..." introuvable dans la bibliothèque du workspace` | Champ absent ou mal orthographié | Créer/renommer le champ dans la bibliothèque (noms exacts, voir prérequis 3) |
 | `Le champ "..." n'a pas d'option "..."` | Option manquante sur le champ global | Ajouter l'option (`Projet` ou `Oui`) dans la bibliothèque |
 | 400 `Custom field is not on given object` | Le champ `Sous tâche en niveau 1` n'est pas rattaché au projet | Côté Asana : Personnaliser > Champs > rattacher le champ de la bibliothèque. Corrigé au passage suivant |
@@ -144,7 +146,7 @@ Les erreurs individuelles sont loguées (`ERREUR ...`), le script continue sur l
 
 Aucune modification de code. Checklist :
 
-1. Compte de service créé dans le workspace de production, PAT dédié posé dans `/etc/asana/remontee.env`
+1. Compte de service créé dans le workspace de production, PAT dédié posé dans `/etc/asana/config.env`
 2. IP du serveur de batch autorisée pour la prod
 3. Les 2 champs créés dans la bibliothèque du workspace de prod avec les noms exacts
 4. Dry-run de contrôle (liste des projets découverts = conforme)

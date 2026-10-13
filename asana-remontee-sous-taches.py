@@ -20,9 +20,15 @@ bibliothèque, ou bundle) : "Type" (qui affiche "Projet" sur les mini-projets)
 et "Sous tâche en niveau 1" (qui affiche "Oui" sur les actions remontées).
 Le script liste les projets du workspace et traite ceux qui ont les deux champs.
 
-Configuration : aucune. Le workspace est déduit du jeton (s'il en voit
-plusieurs, passer --workspace), les champs "Type" et "Sous tâche en niveau 1"
-sont retrouvés par leur nom dans la bibliothèque du workspace.
+Configuration : le token, le workspace et l'environnement (sandbox / prod)
+viennent de la configuration commune : module asana_config.py + fichier
+config.env. L'environnement se choisit au lancement avec --env sandbox ou
+--env prod (defaut : ASANA_ENV du config.env, sinon sandbox). Le workspace
+vient du config.env (ASANA_WORKSPACE_SANDBOX ou ASANA_WORKSPACE_PROD selon
+--env), surcharge ponctuelle possible avec --workspace ; en dernier recours
+seulement, il est auto-détecté depuis le jeton. Les champs "Type" et
+"Sous tâche en niveau 1" sont retrouvés par leur nom dans la bibliothèque
+du workspace.
 
 Sélection des tâches à traiter : une tâche parent est un mini-projet si
     - le champ "Type" = "Projet", OU
@@ -40,12 +46,8 @@ Comportement, pour chaque projet adhérant :
        - lui applique le tag (créé dans le workspace si absent) ;
        - positionne le champ "Sous tâche en niveau 1" à "Oui" si différent.
 
-Auth : Personal Access Token Asana, variable d'environnement ASANA_PAT
-ou ASANA_TOKEN (les deux noms sont acceptés)
-(création : https://app.asana.com/0/my-apps).
-
 Réseau : le proxy est lu dans HTTPS_PROXY ou HTTP_PROXY (variable
-d'environnement ou .env), utile seulement depuis un poste derrière
+d'environnement ou config.env), utile seulement depuis un poste derrière
 un proxy local. Sur un serveur de batch, laisser vide. La
 vérification du certificat TLS est désactivée quand un proxy est
 utilisé (proxy d'entreprise).
@@ -53,10 +55,10 @@ utilisé (proxy d'entreprise).
 Dry-run par défaut. Rien n'est modifié sans --apply.
 
 Usage :
-    export ASANA_PAT=xxx
     python3 asana-remontee-sous-taches.py
     python3 asana-remontee-sous-taches.py --apply
     python3 asana-remontee-sous-taches.py --project <gid> --apply
+    python3 asana-remontee-sous-taches.py --env prod --apply
     python3 asana-remontee-sous-taches.py --workspace <gid> --apply
     python3 asana-remontee-sous-taches.py --all-parents --apply
 
@@ -66,8 +68,10 @@ Limites :
     - les champs "Type" et "Sous tâche en niveau 1" sont résolus par leur nom
       dans la bibliothèque du workspace : ils doivent y exister avec ces noms
       exacts ;
-    - le workspace est auto-détecté depuis le PAT : s'il en voit plusieurs,
-      préciser --workspace ;
+    - le workspace vient du config.env selon --env ; --workspace est une
+      surcharge ponctuelle ; en dernier recours seulement, il est
+      auto-détecté depuis le jeton (s'il en voit plusieurs, préciser
+      --workspace) ;
     - le type de tâche personnalisé "Projet" est optionnel et créé en UI.
 """
 
@@ -80,6 +84,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from asana_config import add_config_args, get_config
 
 API = "https://app.asana.com/api/1.0"
 
@@ -251,7 +257,8 @@ def resolve_tag(pat, workspace_gid, tag_name):
 
 
 def resolve_workspace(me, override):
-    """Workspace à utiliser : --workspace s'il est fourni, sinon l'unique du PAT."""
+    """Workspace à utiliser : celui de la config (ou --workspace) s'il est fourni,
+    sinon l'unique du PAT (dernier recours)."""
     if override:
         return override
     workspaces = me.get("workspaces") or []
@@ -364,18 +371,19 @@ def main():
         description="Remontée des sous-tâches au niveau projet (multi-homing) pour Asana",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    add_config_args(parser)
     parser.add_argument("--apply", action="store_true", help="Exécute les changements (sinon dry-run)")
     parser.add_argument("--project", metavar="GID", help="Ne traiter que ce projet (même hors découverte)")
     parser.add_argument("--all-parents", action="store_true",
                         help="Traiter toute tâche avec sous-tâches (ancien comportement, filet de sécurité)")
     parser.add_argument("--tag", default=TAG_NAME, help=f"Nom du tag (défaut : {TAG_NAME})")
-    parser.add_argument("--workspace", default=None, help="Workspace GID (défaut : auto-détecté depuis le PAT)")
+    parser.add_argument("--workspace", default=None, help="Workspace GID (surcharge ponctuelle ; défaut : config.env selon --env)")
     args = parser.parse_args()
     dry_run = not args.apply
 
-    pat = os.environ.get("ASANA_PAT") or os.environ.get("ASANA_TOKEN")
-    if not pat:
-        sys.exit("Variable d'environnement ASANA_PAT ou ASANA_TOKEN manquante (token : https://app.asana.com/0/my-apps)")
+    cfg = get_config(args, require_workspace=False)
+    pat = cfg["token"]
+    log(f"Environnement : {cfg['env'].upper()}")
 
     try:
         me = api("/users/me", pat, params={"opt_fields": "name,workspaces.gid,workspaces.name"})["data"]
@@ -390,7 +398,7 @@ def main():
         sys.exit(message)
     log(f"Connecté : {me.get('name')} ({'dry-run, rien ne sera modifié' if dry_run else 'APPLICATION RÉELLE'})")
 
-    workspace_gid = resolve_workspace(me, args.workspace)
+    workspace_gid = resolve_workspace(me, cfg["workspace_gid"])
     FIELD_GID, FIELD_OPTION_OUI_GID = resolve_field(pat, workspace_gid, FIELD_NAME, FIELD_OPTION_OUI)
     TYPE_FIELD_GID, _ = resolve_field(pat, workspace_gid, TYPE_FIELD_NAME)
     log(f"Workspace : {workspace_gid} ; champs résolus : \"{FIELD_NAME}\" ({FIELD_GID}), "

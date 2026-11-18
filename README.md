@@ -1,11 +1,12 @@
 # asana-remontee-sous-taches
 
-Remontée automatique des sous-tâches au niveau projet (multi-homing) pour Asana, en batch externe.
+Remontée automatique des sous-tâches au niveau projet (multi-homing) pour Asana, en batch externe (Python, ce dépôt) ou en Script Action (règle Asana, sans serveur).
 
 Documentation :
 
-- Doc destinée aux chefs de projet (à publier sur Confluence) : [doc-confluence-remontee-sous-taches-batch.md](doc-confluence-remontee-sous-taches-batch.md)
+- Doc destinée aux chefs de projet, version batch (à publier sur Confluence) : [doc-confluence-remontee-sous-taches-batch.md](doc-confluence-remontee-sous-taches-batch.md)
 - Doc technique serveur de batch (déploiement et exploitation, équipe en charge du serveur) : [doc-technique-serveur-batch.md](doc-technique-serveur-batch.md)
+- Script Action (règle Asana sans serveur) : [script-action-remontee-sous-taches.js](script-action-remontee-sous-taches.js) et [script-action-preflight.js](script-action-preflight.js) (voir section dédiée plus bas)
 
 ## Le problème
 
@@ -111,6 +112,31 @@ Le token se lit dans `ASANA_TOKEN` (`ASANA_PAT` accepté en alias) depuis la con
 - Le type de tâche personnalisé "Projet" se crée uniquement en UI (pas d'endpoint de création) ; l'API le lit et le filtre sans problème.
 - Révoquer le PAT si le serveur change ou en fin de besoin : https://app.asana.com/0/my-apps
 
-## Alternative utilisée avant
+## Version Script Action (règle Asana, sans serveur)
 
-Script Action Asana version B (règle déclenchée manuellement sur la tâche parente), fonctionnelle en sandbox depuis le déblocage IP du 15/09, bloquée en prod par le filtrage IP. Le montage est conservé en secours.
+Le même travail est disponible en Script Action (app "Scripts by Asana") : le script tourne sur l'infrastructure Asana, dans une règle du projet. Aucun serveur, aucun PAT, aucune planification : la remontée se produit au moment du déclenchement de la règle.
+
+Fichiers :
+
+- `script-action-remontee-sous-taches.js` : le script, à coller tel quel dans l'action "Exécuter un script" d'une règle
+- `script-action-preflight.js` : diagnostic à passer une fois dans une règle de test (instances API disponibles et leurs méthodes, variables fournies par la règle, lectures test)
+
+Règles à créer dans le projet (le même script dans chacune) :
+
+| Règle | Déclencheur | Effet |
+|---|---|---|
+| Remontée parent | Le champ "Type" est défini sur "Projet" | Remonte toutes les sous-tâches présentes du parent |
+| Remontée sous-tâche | Le champ "Type" est défini sur "Tâche" | Remonte la sous-tâche elle-même (temps réel, couvre les sous-tâches créées après coup) |
+| Remontée manuelle (option) | Règle exécutée manuellement | Détecte seul le mode : parent (remonte ses sous-tâches) ou sous-tâche (se remonte elle-même) |
+
+Pour chaque sous-tâche remontée, de façon idempotente : ajout au projet (multi-homing), tag "Action (sous-tâche)", champ "Sous tâche en niveau 1" = Oui, champ "Type" = "Tâche" (une sous-tâche marquée "Projet" n'est pas basculée). Aucun GID en dur : le workspace, les champs et le tag sont retrouvés par leur nom dans la bibliothèque du workspace au moment de l'exécution, donc le script est copiable d'un projet à l'autre sans modification.
+
+Conditions : plan Enterprise (les Script Actions n'existent pas en dessous), champs "Type" (options "Projet" et "Tâche") et "Sous tâche en niveau 1" (option "Oui") de la bibliothèque rattachés au projet.
+
+Limites : 60 secondes par exécution (au-delà d'une quinzaine de sous-tâches, relancer la règle, le script reprend où il s'est arrêté), logs limités à 5000 caractères, un seul niveau de sous-tâches. Le filtrage IP du domaine s'applique aux Script Actions comme à toute l'API : si la liste blanche bloque, les exécutions échouent en 403 visibles dans le Run history.
+
+À tester en premier : le déclenchement d'une règle de projet sur une sous-tâche qui n'est pas encore dans le projet (déclencheur "Type = Tâche"). Si la règle ne part pas sur une sous-tâche hors projet, la règle manuelle (clic droit sur la sous-tâche) reste le filet, elle fonctionne dans tous les cas.
+
+## Montages précédents
+
+Script Action version 1 (règle déclenchée manuellement sur la tâche parente, identifiants du champ en dur) : fonctionnelle en sandbox depuis le déblocage IP du 15/09, remplacée par la version Script Action ci-dessus (déclencheurs par le champ "Type", zéro GID, tag). Le montage restait bloqué en production par le filtrage IP : c'est la contrainte qui a conduit au batch.

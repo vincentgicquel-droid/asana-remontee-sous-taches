@@ -91,10 +91,13 @@ const run = async () => {
     return opt ? opt.gid : null;
   };
 
-  const collecterChamps = (liste) => {
+  const collecterChamps = (liste, depuisTache = false) => {
     const r = { type: null, niveau: null };
     (liste || []).forEach((f) => {
-      if (estChampTypeDansBibliotheque(f) && !r.type) r.type = f;
+      const estType = depuisTache
+        ? estChampTypeDansTache(f) && gidOption(f, TYPE_TACHE)
+        : estChampTypeDansBibliotheque(f);
+      if (estType && !r.type) r.type = f;
       else if (f.name === FIELD_NAME) r.niveau = f;
     });
     return r;
@@ -241,7 +244,7 @@ const run = async () => {
           opt_fields: "custom_fields.gid,custom_fields.name,"
             + "custom_fields.enum_options.gid,custom_fields.enum_options.name",
         })).data;
-        const r = collecterChamps(t.custom_fields);
+        const r = collecterChamps(t.custom_fields, true);
         champType = champType || r.type;
         champNiveau = champNiveau || r.niveau;
       } catch (e) {

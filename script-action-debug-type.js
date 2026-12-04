@@ -59,7 +59,17 @@ const run = async () => {
     await tasksApiInstance.addSubtaskForTask(
       { data: { name: "DIAGNOSTIC TYPE " + new Date().toISOString().slice(11, 19), notes: report } }, task_gid);
   } catch (e) {
-    log(report + "\nRapport non écrit en sous-tâche: " + err(e));
+    const eSousTache = err(e);
+    try {
+      const parentActuel = (await tasksApiInstance.getTask(task_gid, { opt_fields: "notes" })).data;
+      const marqueur = "\n\n===== DIAGNOSTIC TYPE " + new Date().toISOString() + " =====\n";
+      await tasksApiInstance.updateTask(
+        { data: { notes: marqueur + report + "\nÉchec création rapport: " + eSousTache
+          + "\n===== FIN DIAGNOSTIC =====\n\n" + (parentActuel.notes || "") } }, task_gid);
+    } catch (e2) {
+      log(report + "\nÉchec création sous-tâche: " + eSousTache
+        + "\nÉchec écriture description: " + err(e2));
+    }
   }
 };
 run();

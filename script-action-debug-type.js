@@ -1,48 +1,54 @@
-// Diagnostic temporaire : teste uniquement l'écriture du champ Type = Tâche
-// sur les sous-tâches du parent déclencheur et écrit le résultat dans un rapport.
-// À lancer seulement sur une tâche/projet de test via une règle manuelle.
+// Diagnostic temporaire : teste l'écriture du champ Type = Tâche sur les
+// sous-tâches. Résout le champ dans la bibliothèque OU sur la tâche parent,
+// puis ajoute le rapport à la description du parent. À lancer uniquement en test.
 const run = async () => {
   const out = [];
   const err = (e) => {
     try { return JSON.stringify(e, Object.getOwnPropertyNames(e)).slice(0, 600); }
     catch (_) { return String(e); }
   };
+  let notesParent = "";
   try {
-    if (!task_gid || !project_gid) throw new Error("task_gid/project_gid absent");
+    if (typeof task_gid === "undefined" || !task_gid) throw new Error("task_gid absent");
     const parent = (await tasksApiInstance.getTask(task_gid, {
-      opt_fields: "name,subtasks.gid,subtasks.name",
+      opt_fields: "name,notes,subtasks.gid,subtasks.name,custom_fields.gid,custom_fields.name,custom_fields.enum_options.gid,custom_fields.enum_options.name",
     })).data;
+    notesParent = parent.notes || "";
     out.push(`Parent: ${parent.name}; sous-tâches: ${(parent.subtasks || []).length}`);
-    const project = (await projectsApiInstance.getProject(project_gid, {
-      opt_fields: "name,workspace.gid",
-    })).data;
-    const ws = project.workspace && project.workspace.gid;
-    out.push(`Projet: ${project.name}; workspace: ${ws}`);
-    if (!ws) throw new Error("Workspace introuvable");
-
     let field = null;
-    let offset;
-    do {
-      const opts = { limit: 100, opt_fields: "name,enum_options.gid,enum_options.name" };
-      if (offset) opts.offset = offset;
-      const page = await customFieldsApiInstance.getCustomFieldsForWorkspace(ws, opts);
-      for (const f of (page.data || [])) {
-        const optsNames = (f.enum_options || []).map(o => o.name);
-        if ((f.name === "Type : Projet ou Tâche" || f.name === "Type")
-          && optsNames.includes("Tâche")) { field = f; break; }
-      }
-      offset = page.next_page ? page.next_page.offset : undefined;
-    } while (offset && !field);
-    if (!field) throw new Error('Champ Type : Projet ou Tâche / option Tâche introuvable dans la bibliothèque');
+    let workspaceGid = null;
+    if (typeof project_gid !== "undefined" && project_gid && typeof projectsApiInstance !== "undefined") {
+      const p = (await projectsApiInstance.getProject(project_gid, { opt_fields: "name,workspace.gid" })).data;
+      workspaceGid = p.workspace && p.workspace.gid;
+      out.push(`Projet: ${p.name}; workspace: ${workspaceGid}`);
+    }
+    if (workspaceGid && typeof customFieldsApiInstance !== "undefined") {
+      let offset;
+      do {
+        const opts = { limit: 100, opt_fields: "name,enum_options.gid,enum_options.name" };
+        if (offset) opts.offset = offset;
+        const page = await customFieldsApiInstance.getCustomFieldsForWorkspace(workspaceGid, opts);
+        field = (page.data || []).find(f =>
+          (f.name === "Type" || /^Type\s*:/i.test(f.name || ""))
+          && (f.enum_options || []).some(o => o.name === "Tâche")) || field;
+        offset = page.next_page ? page.next_page.offset : undefined;
+      } while (offset && !field);
+    }
+    if (!field) {
+      field = (parent.custom_fields || []).find(f =>
+        (f.name === "Type" || /^Type\s*:/i.test(f.name || ""))
+        && (f.enum_options || []).some(o => o.name === "Tâche"));
+      if (field) out.push("Champ résolu depuis les champs de la tâche parent (pas la bibliothèque)");
+    }
+    if (!field) throw new Error('Champ Type / option Tâche introuvable dans la bibliothèque et sur la tâche parent');
     const option = (field.enum_options || []).find(o => o.name === "Tâche");
     out.push(`Champ résolu: ${field.name} (${field.gid}); option Tâche: ${option.gid}`);
 
     for (const st of (parent.subtasks || [])) {
       out.push(`--- ${st.name} (${st.gid})`);
       try {
-        const updated = await tasksApiInstance.updateTask(
-          { data: { custom_fields: { [field.gid]: option.gid } } }, st.gid);
-        out.push(`Écriture API: OK (${JSON.stringify(updated).slice(0, 250)})`);
+        await tasksApiInstance.updateTask({ data: { custom_fields: { [field.gid]: option.gid } } }, st.gid);
+        out.push("Écriture API: OK");
       } catch (e) { out.push(`Écriture API: ERREUR ${err(e)}`); }
       try {
         const check = (await tasksApiInstance.getTask(st.gid, {
@@ -56,20 +62,11 @@ const run = async () => {
 
   const report = out.join("\n").slice(0, 8000);
   try {
-    await tasksApiInstance.addSubtaskForTask(
-      { data: { name: "DIAGNOSTIC TYPE " + new Date().toISOString().slice(11, 19), notes: report } }, task_gid);
+    const current = (await tasksApiInstance.getTask(task_gid, { opt_fields: "notes" })).data;
+    const marker = "\n\n===== DIAGNOSTIC TYPE " + new Date().toISOString() + " =====\n";
+    await tasksApiInstance.updateTask({ data: { notes: marker + report + "\n===== FIN DIAGNOSTIC =====\n\n" + (current.notes || notesParent) } }, task_gid);
   } catch (e) {
-    const eSousTache = err(e);
-    try {
-      const parentActuel = (await tasksApiInstance.getTask(task_gid, { opt_fields: "notes" })).data;
-      const marqueur = "\n\n===== DIAGNOSTIC TYPE " + new Date().toISOString() + " =====\n";
-      await tasksApiInstance.updateTask(
-        { data: { notes: marqueur + report + "\nÉchec création rapport: " + eSousTache
-          + "\n===== FIN DIAGNOSTIC =====\n\n" + (parentActuel.notes || "") } }, task_gid);
-    } catch (e2) {
-      log(report + "\nÉchec création sous-tâche: " + eSousTache
-        + "\nÉchec écriture description: " + err(e2));
-    }
+    log(report + "\nÉchec écriture rapport description: " + err(e));
   }
 };
 run();

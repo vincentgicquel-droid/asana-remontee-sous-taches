@@ -18,6 +18,10 @@
 //   3. champ "Sous tâche en niveau 1" = Oui
 //   4. champ "Type" = Tâche (conservé si la sous-tâche est marquée "Projet")
 //
+// Le champ "Type" est retrouvé de façon tolérante : nom exact "Type", ou tout
+// champ dont le nom commence par "Type" (ex. "Type : Projet ou Tâche") avec
+// les options "Projet" et "Tâche".
+//
 // Aucun identifiant à modifier : le workspace, les champs et le tag sont
 // retrouvés par leur nom au moment de l'exécution. Le script fonctionne tel
 // quel dans tout projet où les champs "Type" et "Sous tâche en niveau 1" de la
@@ -52,6 +56,21 @@ const run = async () => {
     }
   };
 
+  // Champ "Type" tolérant : nom exact "Type", ou tout champ dont le nom
+  // commence par "Type" et dont les options contiennent "Projet" et "Tâche"
+  const estChampType = (f) => {
+    if (!f) return false;
+    if (f.name === TYPE_FIELD_NAME) return true;
+    const nomsOptions = (f.enum_options || []).map((o) => o.name);
+    return /^type/i.test((f.name || "").trim())
+      && nomsOptions.includes(TYPE_PROJET) && nomsOptions.includes(TYPE_TACHE);
+  };
+
+  const valeurChampType = (tache) => {
+    const f = (tache.custom_fields || []).find(estChampType);
+    return f ? f.display_value : undefined;
+  };
+
   const valeurChamp = (tache, nomChamp) => {
     const f = (tache.custom_fields || []).find((c) => c.name === nomChamp);
     return f ? f.display_value : undefined;
@@ -69,7 +88,7 @@ const run = async () => {
   const collecterChamps = (liste) => {
     const r = { type: null, niveau: null };
     (liste || []).forEach((f) => {
-      if (f.name === TYPE_FIELD_NAME) r.type = f;
+      if (estChampType(f) && !r.type) r.type = f;
       else if (f.name === FIELD_NAME) r.niveau = f;
     });
     return r;
@@ -103,7 +122,7 @@ const run = async () => {
 
     const estSousTache = !!(current.parent && current.parent.gid);
     const sousTaches = current.subtasks || [];
-    const typeActuel = valeurChamp(current, TYPE_FIELD_NAME);
+    const typeActuel = valeurChampType(current);
 
     let mode;
     if (estSousTache) {
@@ -293,8 +312,8 @@ const run = async () => {
           tasksApiInstance.updateTask(
             { data: { custom_fields: { [gidChamp]: niveauOuiGid } } }, tache.gid)]);
       }
-      if (typeTacheGid && valeurChamp(tache, TYPE_FIELD_NAME) !== TYPE_TACHE) {
-        if (valeurChamp(tache, TYPE_FIELD_NAME) === TYPE_PROJET) {
+      if (typeTacheGid && valeurChampType(tache) !== TYPE_TACHE) {
+        if (valeurChampType(tache) === TYPE_PROJET) {
           log(`"${nom}" : Type = "${TYPE_PROJET}" conservé`);
         } else {
           const gidChamp = champType.gid;

@@ -56,9 +56,15 @@ const run = async () => {
     }
   };
 
-  // Champ "Type" tolérant : nom exact "Type", ou tout champ dont le nom
-  // commence par "Type" et dont les options contiennent "Projet" et "Tâche"
-  const estChampType = (f) => {
+  // Le champ des tâches n'inclut pas toujours enum_options dans la réponse
+  // API. Pour lire sa valeur, reconnaître son nom réel. La recherche dans la
+  // bibliothèque reste plus stricte grâce aux options Projet/Tâche.
+  const estChampTypeDansTache = (f) => {
+    const nom = (f && f.name || "").trim();
+    return nom === TYPE_FIELD_NAME || /^Type\s*:/i.test(nom);
+  };
+
+  const estChampTypeDansBibliotheque = (f) => {
     if (!f) return false;
     if (f.name === TYPE_FIELD_NAME) return true;
     const nomsOptions = (f.enum_options || []).map((o) => o.name);
@@ -67,7 +73,7 @@ const run = async () => {
   };
 
   const valeurChampType = (tache) => {
-    const f = (tache.custom_fields || []).find(estChampType);
+    const f = (tache.custom_fields || []).find(estChampTypeDansTache);
     return f ? f.display_value : undefined;
   };
 
@@ -88,7 +94,7 @@ const run = async () => {
   const collecterChamps = (liste) => {
     const r = { type: null, niveau: null };
     (liste || []).forEach((f) => {
-      if (estChampType(f) && !r.type) r.type = f;
+      if (estChampTypeDansBibliotheque(f) && !r.type) r.type = f;
       else if (f.name === FIELD_NAME) r.niveau = f;
     });
     return r;

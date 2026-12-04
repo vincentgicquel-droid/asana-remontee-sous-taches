@@ -16,7 +16,7 @@
 //   1. ajout au projet (elle reste aussi sous-tâche du parent)
 //   2. tag "Action (sous-tâche)" (créé dans le workspace s'il manque)
 //   3. champ "Sous tâche en niveau 1" = Oui
-//   4. champ "Type" = Tâche (conservé si la sous-tâche est marquée "Projet")
+//   4. champ "Type" = Tâche (même si la sous-tâche était marquée "Projet")
 //
 // Le champ "Type" est retrouvé de façon tolérante : nom exact "Type", ou tout
 // champ dont le nom commence par "Type" (ex. "Type : Projet ou Tâche") avec
@@ -313,14 +313,10 @@ const run = async () => {
             { data: { custom_fields: { [gidChamp]: niveauOuiGid } } }, tache.gid)]);
       }
       if (typeTacheGid && valeurChampType(tache) !== TYPE_TACHE) {
-        if (valeurChampType(tache) === TYPE_PROJET) {
-          log(`"${nom}" : Type = "${TYPE_PROJET}" conservé`);
-        } else {
-          const gidChamp = champType.gid;
-          actions.push(["type", () =>
-            tasksApiInstance.updateTask(
-              { data: { custom_fields: { [gidChamp]: typeTacheGid } } }, tache.gid)]);
-        }
+        const gidChamp = champType.gid;
+        actions.push(["type", () =>
+          tasksApiInstance.updateTask(
+            { data: { custom_fields: { [gidChamp]: typeTacheGid } } }, tache.gid)]);
       }
 
       if (actions.length === 0) {
